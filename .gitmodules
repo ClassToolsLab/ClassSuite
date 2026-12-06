@@ -1,0 +1,43 @@
+[submodule "deps/WECore"]
+	path = deps/WECore
+	url = https://github.com/howdy213/WECore.git
+[submodule "plugins/ClassPoints"]
+	path = plugins/ClassPoints
+	url = https://github.com/ClassToolsLab/ClassPoints.git
+	branch = main
+[submodule "plugins/PlainSeat"]
+	path = plugins/PlainSeat
+	url = https://github.com/ClassToolsLab/PlainSeat.git
+	branch = main
+[submodule "plugins/QuickVote"]
+	path = plugins/QuickVote
+	url = https://github.com/ClassToolsLab/QuickVote.git
+	branch = main
+[submodule "plugins/Sortition"]
+	path = plugins/Sortition
+	url = https://github.com/ClassToolsLab/Sortition.git
+	branch = main
+[submodule "plugins/Timerly"]
+	path = plugins/Timerly
+	url = https://github.com/ClassToolsLab/Timerly.git
+	branch = main
+[submodule "plugins/UniRoster"]
+	path = plugins/UniRoster
+	url = https://github.com/ClassToolsLab/UniRoster.git
+	branch = main
+[submodule "plugins/qfastgh"]
+	path = plugins/qfastgh
+	url = https://github.com/ClassToolsLab/qfastgh.git
+	branch = main
+[submodule "plugins/ClassroomToolsMarket"]
+	path = plugins/ClassroomToolsMarket
+	url = https://github.com/ClassToolsLab/ClassroomToolsMarket.git
+	branch = main
+[submodule "deps/RosterCore"]
+	path = deps/RosterCore
+	url = https://github.com/ClassToolsLab/RosterCore.git
+	branch = main
+[submodule "deps/SortitionCore"]
+	path = deps/SortitionCore
+	url = https://github.com/ClassToolsLab/SortitionCore.git
+	branch = main

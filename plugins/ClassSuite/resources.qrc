@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/suite">
+        <file>icons/settings.svg</file>
+        <file>icons/home.svg</file>
+        <file>icons/plugins.svg</file>
+    </qresource>
+</RCC>
