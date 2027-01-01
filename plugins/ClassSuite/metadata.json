@@ -4,6 +4,6 @@
     "Version": "1.0.0",
     "Author": "ClassToolsLab",
     "Homepage": "https://github.com/ClassToolsLab/ClassSuite",
-    "Desc": "班级软件集合外壳，集中管理并承载各课堂工具",
+    "Desc": "班集外壳，集中管理并承载各课堂工具",
     "MainWidget": true
 }

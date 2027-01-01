@@ -58,7 +58,7 @@ class WConfigWidget;
 } // namespace config
 } // namespace we
 
-// 「班级软件集合」外壳主窗口。
+// 「班集」外壳主窗口。
 //
 // 「主界面」（启动器）本身就是第一个标签页，始终固定在最前面，与后续打开的
 // 工具标签并列显示。主界面上列出全局控件目录里所有子应用工具磁贴；用户点击
@@ -92,6 +92,9 @@ public:
 
     // 是否把关闭动作解释为「隐藏到托盘」。托盘不可用时关闭会正常退出。
     void setCloseToTray(bool enabled);
+
+    // 本次进程是否由任务计划程序的登录自启动触发（命令行带 --autostart）。
+    void setAutostartLaunch(bool autostart) { m_autostartLaunch = autostart; }
 
 protected:
     // 关闭主窗口只隐藏到托盘，不退出程序；真正退出走托盘菜单。
@@ -134,6 +137,7 @@ private:
     void openPageDetached(const Entry &entry);
     void openPageDetached(const QString &title);
     void openSettingsPage();
+    void openHelpPage();
     // 配置里记录的开机自启模式（AutoStart/Mode）。
     QString currentAutoStartMode() const;
     // 主界面内切换：启动器视图 / 「插件管理」视图（不新增标签页）。
@@ -152,7 +156,12 @@ private:
         int showMode = 1; // SW_NORMAL
         QString iconPath;
         QString homepage;
-        QString action; // 可选：绑定的内部路由/URL 触发串
+        // 多个触发器共用一个启动动作。
+        QStringList urlTriggers;      // URL 响应：内部路由/URL 触发串列表
+        bool triggerOnClick = true;   // 在主界面点击执行
+        bool confirmOnClick = false;  // 点击执行前弹出确认询问
+        bool triggerOnAutostart = false; // 登录自启动时执行
+        bool triggerOnStartup = false;   // 软件启动时执行
     };
     // 主界面磁贴显示/隐藏管理（tile_visibility.json）。
     QString tileVisibilityPath() const;
@@ -169,6 +178,10 @@ private:
     ExternalTool externalToolFromJson(const QJsonObject &obj) const;
     QIcon externalToolIcon(const ExternalTool &tool) const;
     void launchExternalTool(const ExternalTool &tool);
+    // 主界面点击触发器：按需弹出确认询问后启动。
+    void triggerExternalToolOnClick(const ExternalTool &tool);
+    // 软件启动/登录自启动触发器。
+    void runStartupExternalTools();
     // 根据 URL 查找绑定到该路由（及查询参数）的外部工具，返回下标。
     int matchExternalToolAction(const QUrl &url) const;
     void openExternalToolManager();
@@ -224,7 +237,8 @@ private:
     FlowLayout *m_tileLayout = nullptr;
     we::config::WConfigWidget *m_settingsWidget = nullptr; // 内嵌设置页
     QStackedWidget *m_homeStack = nullptr; // 主界面内视图堆栈（启动器/插件管理）
-    QWidget *m_managerPage = nullptr;      // 插件管理视图
+    QWidget *m_managerPage = nullptr;
+    QWidget *m_helpPage = nullptr;      // 插件管理视图
     QListWidget *m_pluginList = nullptr;   // 左侧插件列表
     QLineEdit *m_pluginSearch = nullptr;   // 插件搜索框
     QTabWidget *m_pluginTabs = nullptr;    // 右侧 介绍 / 管理
@@ -240,12 +254,14 @@ private:
     QHash<QString, QNetworkReply *> m_readmeReplies; // key → 正在进行的请求
     QString m_dataDir;
     QString m_readmeCacheDir;
+    bool m_autostartLaunch = false;
     QVBoxLayout *m_pluginActions = nullptr; // 管理页行动列表
     QString m_selectedKey;                  // 当前选中的插件
     QList<ExternalTool> m_externalTools;    // 外部工具列表
     QHash<QString, bool> m_hiddenTiles;     // 磁贴 key → 是否隐藏
     // 打开设置页时的开机自启模式；保存时与之相同则不再写任务计划程序。
     QString m_lastAutoStartMode;
+    QVariantMap m_lastStyleValues;
     QTabWidget *m_tabs = nullptr;
     bool m_closeToTray = true;
     bool m_applyingStyle = false; // applyThemeStyle 重入保护

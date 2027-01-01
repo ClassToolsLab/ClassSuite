@@ -34,6 +34,7 @@
 #include "WECore/config/WConfigItemInfo.h"
 #include "WECore/config/WConfigTemplate.h"
 #include "WECore/config/WCoreSettings.h"
+#include "WECore/system/wautostart.h"
 #include "WECore/style/wstyle.h"
 #include "WECore/system/wsingleinstance.h"
 #include "WECore/we/we.h"
@@ -87,6 +88,7 @@ void deliverArguments(LightWidget *base, const QStringList &arguments,
 static qint64 g_restartWaitPid = 0;
 static we::WSingleInstance *g_singleInstance = nullptr;
 static bool g_restartRequested = false;
+static bool g_autostartLaunch = false;
 static constexpr auto kRestartTopic = "we.application.restart";
 
 /// Explicit AppUserModelID of the process. Must stay in sync with the identity
@@ -176,6 +178,8 @@ int main(int argc, char *argv[]) {
 
     bool pluginManagerMode = false;
     QStringList params = processParams(argc, argv, pluginManagerMode);
+    if (g_autostartLaunch)
+        qInfo() << "main: launched by logon autostart task";
 
     // The restarted process waits for the old process to exit so the
     // single-instance lock / local server name are not still occupied.
@@ -270,6 +274,13 @@ QStringList processParams(int argc, char *argv[], bool &pluginManagerMode) {
             if (i + 1 < argc)
                 g_restartWaitPid =
                     QString::fromLocal8Bit(argv[++i]).toLongLong();
+            continue;
+        }
+        if (arg == we::WAutostart::commandLineArgument()) {
+            g_autostartLaunch = true;
+            // Kept in params so the main plugin can tell an autostart launch
+            // from a manual one when deciding which external tools to run.
+            params.append(arg);
             continue;
         }
         params.append(arg);

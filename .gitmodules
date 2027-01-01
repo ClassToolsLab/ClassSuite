@@ -41,3 +41,7 @@
 	path = deps/SortitionCore
 	url = https://github.com/ClassToolsLab/SortitionCore.git
 	branch = main
+[submodule "plugins/OnDuty"]
+	path = plugins/OnDuty
+	url = https://github.com/ClassToolsLab/OnDuty.git
+	branch = main

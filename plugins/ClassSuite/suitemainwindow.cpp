@@ -32,6 +32,7 @@
 #include "WECore/system/wurlscheme.h"
 #include "WECore/utils/flowlayout.h"
 #include "WECore/utils/navsidebar.h"
+#include "WECore/widget/whelp.h"
 #include "WECore/utils/wpath.h"
 #include "WECore/utils/wshortcut.h"
 #include "WECore/we/we.h"
@@ -41,6 +42,7 @@
 
 #include <QApplication>
 #include <QBuffer>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDataStream>
@@ -77,9 +79,12 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QPointer>
+#include <QPlainTextEdit>
 #include <QPixmap>
 #include <QProcess>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSet>
 #include <QSignalBlocker>
@@ -90,6 +95,7 @@
 #include <QTableWidget>
 #include <QTextBrowser>
 #include <QTextDocument>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrlQuery>
 #include <QVBoxLayout>
@@ -397,7 +403,7 @@ SuiteMainWindow::SuiteMainWindow(WServiceRegistry *serviceRegistry,
                                  WPluginManager *pluginManager, QWidget *parent)
     : QMainWindow(parent), m_serviceRegistry(serviceRegistry),
       m_pluginManager(pluginManager), m_config(config), m_dataDir(dataDir) {
-    setWindowTitle(QStringLiteral("班级软件集合"));
+    setWindowTitle(QStringLiteral("班集"));
     // 主窗口即 ClassSuite 本体界面，任务栏/窗口图标统一使用应用图标。
     setWindowIcon(QIcon(QStringLiteral(":/icons/icons/we.png")));
 
@@ -426,11 +432,13 @@ SuiteMainWindow::SuiteMainWindow(WServiceRegistry *serviceRegistry,
                           QStringLiteral("主界面"));
     m_sidebar->addNavItem(QStringLiteral(":/suite/icons/plugins.svg"),
                           QStringLiteral("插件管理"));
+    m_sidebar->addFooterItem(QStringLiteral(":/wecore/icons/help.svg"),
+                             QStringLiteral("帮助"));
     m_sidebar->addFooterItem(QStringLiteral(":/suite/icons/settings.svg"),
                              QStringLiteral("设置"));
     connect(m_sidebar, &NavSideBar::itemActivated, this, [this](int index) {
         // 索引 0 是「主界面」；1 是「插件管理」；随后是插件贡献的侧栏页
-        // （索引 2 起与主界面堆栈一一对应）；末位是底部「设置」。
+        // （索引 2 起与主界面堆栈一一对应）；接着是底部「帮助」，最后是「设置」。
         if (index == 0) {
             showHomeView();
             return;
@@ -442,6 +450,10 @@ SuiteMainWindow::SuiteMainWindow(WServiceRegistry *serviceRegistry,
         const int pageIndex = index - 2;
         if (pageIndex >= 0 && pageIndex < m_sidebarPages.size()) {
             activateSidebarPage(m_sidebarPages.at(pageIndex));
+            return;
+        }
+        if (index == 2 + m_sidebarPages.size()) {
+            openHelpPage();
             return;
         }
         openSettingsPage();
@@ -460,7 +472,7 @@ SuiteMainWindow::SuiteMainWindow(WServiceRegistry *serviceRegistry,
 
     auto *titleRow = new QHBoxLayout;
     titleRow->setSpacing(12);
-    auto *title = new QLabel(QStringLiteral("班级软件集合"), body);
+    auto *title = new QLabel(QStringLiteral("班集"), body);
     title->setObjectName(QStringLiteral("suiteHomeTitle"));
     titleRow->addWidget(title);
     titleRow->addStretch(1);
@@ -494,7 +506,7 @@ SuiteMainWindow::SuiteMainWindow(WServiceRegistry *serviceRegistry,
 
     auto *restartButton = new QPushButton(QStringLiteral("重启"), body);
     restartButton->setObjectName(QStringLiteral("suiteRestartButton"));
-    restartButton->setToolTip(QStringLiteral("重新启动班级软件集合"));
+    restartButton->setToolTip(QStringLiteral("重新启动班集"));
     connect(restartButton, &QPushButton::clicked, this,
             &SuiteMainWindow::restartApplication);
     titleRow->addWidget(restartButton, 0, Qt::AlignTop);
@@ -551,6 +563,8 @@ SuiteMainWindow::SuiteMainWindow(WServiceRegistry *serviceRegistry,
     // WSkyStyle 切换深/浅色会替换应用调色板，本窗口通过 changeEvent 收到通知。
     applyThemeStyle();
     rebuildPages();
+    // 软件启动 / 登录自启动触发器：等事件循环开始后再拉起外部工具，避免阻塞构造。
+    QTimer::singleShot(0, this, [this]() { runStartupExternalTools(); });
 }
 
 SuiteMainWindow::~SuiteMainWindow() = default;
@@ -654,13 +668,6 @@ void SuiteMainWindow::applyThemeStyle() {
         QWidget#suiteManagerAction { background: transparent; }
         QLabel#suiteManagerActionName { color: %2; font-size: 13px; }
         QLabel#suiteManagerUrl { color: %6; font-size: 12px; }
-        QPushButton#suiteManagerButton {
-            background: %4; border: 1px solid %8; border-radius: 6px;
-            padding: 5px 12px; color: %2;
-        }
-        QPushButton#suiteManagerButton:hover {
-            border: 1px solid %6; color: %6;
-        }
         QWidget#suiteManager, QWidget#suiteManagerSide,
         QWidget#suiteManagerDetail, QWidget#suiteManagerContent,
         QScrollArea { background: transparent; }
@@ -854,7 +861,8 @@ void SuiteMainWindow::rebuildPages() {
         m_tileLayout->addWidget(tile);
     }
 
-    // 外部工具磁贴：点击直接启动目标，右上「···」打开外部工具管理。
+    // 外部工具磁贴：无论是否勾选「在主界面点击执行」都显示在主界面；
+    // 勾选该触发器时点击才执行（按需确认），右上「···」打开外部工具管理。
     for (const ExternalTool &tool : std::as_const(m_externalTools)) {
         const QString tileKey = QStringLiteral("tool:") + tool.id;
         if (isTileHidden(tileKey))
@@ -866,7 +874,10 @@ void SuiteMainWindow::rebuildPages() {
             title = tool.target.trimmed();
         auto *tile = new SuiteTile(
             title, tool.description, externalToolIcon(tool),
-            [this, tool]() { launchExternalTool(tool); },
+            [this, tool]() {
+                if (tool.triggerOnClick)
+                    triggerExternalToolOnClick(tool);
+            },
             [this]() { openExternalToolManager(); },
             m_tileLayout->parentWidget(),
             QStringLiteral("管理外部工具"));
@@ -926,6 +937,8 @@ void SuiteMainWindow::rebuildSidebar() {
 
     const int previousStackIndex = m_homeStack->currentIndex();
     QWidget *previousActive = m_activeSidebarPage;
+    const bool wasHelpPage =
+        m_helpPage && m_homeStack->currentWidget() == m_helpPage;
 
     // 先摘下旧页面但不销毁：页面始终归插件所有。
     for (QWidget *page : std::as_const(m_sidebarPages)) {
@@ -955,6 +968,8 @@ void SuiteMainWindow::rebuildSidebar() {
                 : entry.sidebarIcon;
         m_sidebar->addFooterItem(icon, entry.title);
     }
+    m_sidebar->addFooterItem(QStringLiteral(":/wecore/icons/help.svg"),
+                             QStringLiteral("帮助"));
     m_sidebar->addFooterItem(QStringLiteral(":/suite/icons/settings.svg"),
                              QStringLiteral("设置"));
 
@@ -977,6 +992,9 @@ void SuiteMainWindow::rebuildSidebar() {
     if (restored >= 0) {
         m_sidebar->setCurrentIndex(restored + 2);
         m_homeStack->setCurrentWidget(m_sidebarPages.at(restored));
+    } else if (wasHelpPage) {
+        m_activeSidebarPage = nullptr;
+        m_sidebar->setCurrentIndex(2 + m_sidebarPages.size());
     } else {
         m_activeSidebarPage = nullptr;
         m_sidebar->setCurrentIndex(previousStackIndex == 1 ? 1 : 0);
@@ -1939,7 +1957,16 @@ SuiteMainWindow::externalToolToJson(const ExternalTool &tool) const {
     obj.insert(QStringLiteral("showMode"), tool.showMode);
     obj.insert(QStringLiteral("iconPath"), tool.iconPath);
     obj.insert(QStringLiteral("homepage"), tool.homepage);
-    obj.insert(QStringLiteral("action"), tool.action);
+    QJsonArray urlTriggers;
+    for (const QString &trigger : tool.urlTriggers) {
+        if (!trigger.trimmed().isEmpty())
+            urlTriggers.append(trigger.trimmed());
+    }
+    obj.insert(QStringLiteral("urlTriggers"), urlTriggers);
+    obj.insert(QStringLiteral("triggerOnClick"), tool.triggerOnClick);
+    obj.insert(QStringLiteral("confirmOnClick"), tool.confirmOnClick);
+    obj.insert(QStringLiteral("triggerOnAutostart"), tool.triggerOnAutostart);
+    obj.insert(QStringLiteral("triggerOnStartup"), tool.triggerOnStartup);
     return obj;
 }
 
@@ -1958,9 +1985,22 @@ SuiteMainWindow::externalToolFromJson(const QJsonObject &obj) const {
     tool.showMode = (showMode >= 0 && showMode <= 10) ? showMode : 1;
     tool.iconPath = obj.value(QStringLiteral("iconPath")).toString();
     tool.homepage = obj.value(QStringLiteral("homepage")).toString();
-    tool.action = obj.value(QStringLiteral("action")).toString();
-    if (tool.action.isEmpty())
-        tool.action = obj.value(QStringLiteral("route")).toString();
+    const QJsonValue triggers = obj.value(QStringLiteral("urlTriggers"));
+    if (triggers.isArray()) {
+        for (const QJsonValue &value : triggers.toArray()) {
+            const QString trigger = value.toString().trimmed();
+            if (!trigger.isEmpty())
+                tool.urlTriggers.append(trigger);
+        }
+    }
+    tool.triggerOnClick =
+        obj.value(QStringLiteral("triggerOnClick")).toBool(true);
+    tool.confirmOnClick =
+        obj.value(QStringLiteral("confirmOnClick")).toBool(false);
+    tool.triggerOnAutostart =
+        obj.value(QStringLiteral("triggerOnAutostart")).toBool(false);
+    tool.triggerOnStartup =
+        obj.value(QStringLiteral("triggerOnStartup")).toBool(false);
     return tool;
 }
 
@@ -2131,41 +2171,68 @@ int SuiteMainWindow::matchExternalToolAction(const QUrl &url) const {
         return -1;
     const QUrlQuery incoming(url);
     for (int i = 0; i < m_externalTools.size(); ++i) {
-        const QString action = m_externalTools.at(i).action.trimmed();
-        if (action.isEmpty())
-            continue;
-        QUrl actionUrl;
-        if (action.contains(QStringLiteral("://"))) {
-            actionUrl = QUrl(action);
-        } else {
-            QString body = action;
-            while (body.startsWith(QLatin1Char('/')))
-                body.remove(0, 1);
-            actionUrl = QUrl(QStringLiteral("suiteaction://") + body);
-        }
-        if (!actionUrl.isValid())
-            continue;
-        const QString actionRoute =
-            actionUrl.scheme().compare(QStringLiteral("suiteaction"),
-                                       Qt::CaseInsensitive) == 0
-                ? actionUrl.host()
-                : routeOf(actionUrl);
-        if (actionRoute.compare(route, Qt::CaseInsensitive) != 0)
-            continue;
-        const QUrlQuery actionQuery(actionUrl);
-        bool matched = true;
-        const auto items = actionQuery.queryItems(QUrl::FullyDecoded);
-        for (const auto &kv : items) {
-            if (incoming.queryItemValue(kv.first, QUrl::FullyDecoded) !=
-                kv.second) {
-                matched = false;
-                break;
+        const ExternalTool &tool = m_externalTools.at(i);
+        for (const QString &rawTrigger : tool.urlTriggers) {
+            const QString action = rawTrigger.trimmed();
+            if (action.isEmpty())
+                continue;
+            QUrl actionUrl;
+            if (action.contains(QStringLiteral("://"))) {
+                actionUrl = QUrl(action);
+            } else {
+                QString body = action;
+                while (body.startsWith(QLatin1Char('/')))
+                    body.remove(0, 1);
+                actionUrl = QUrl(QStringLiteral("suiteaction://") + body);
             }
+            if (!actionUrl.isValid())
+                continue;
+            const QString actionRoute =
+                actionUrl.scheme().compare(QStringLiteral("suiteaction"),
+                                           Qt::CaseInsensitive) == 0
+                    ? actionUrl.host()
+                    : routeOf(actionUrl);
+            if (actionRoute.compare(route, Qt::CaseInsensitive) != 0)
+                continue;
+            const QUrlQuery actionQuery(actionUrl);
+            bool matched = true;
+            const auto items = actionQuery.queryItems(QUrl::FullyDecoded);
+            for (const auto &kv : items) {
+                if (incoming.queryItemValue(kv.first, QUrl::FullyDecoded) !=
+                    kv.second) {
+                    matched = false;
+                    break;
+                }
+            }
+            if (matched)
+                return i;
         }
-        if (matched)
-            return i;
     }
     return -1;
+}
+
+void SuiteMainWindow::triggerExternalToolOnClick(const ExternalTool &tool) {
+    if (tool.confirmOnClick) {
+        QString label = tool.name.trimmed();
+        if (label.isEmpty())
+            label = tool.target.trimmed();
+        const auto reply = QMessageBox::question(
+            this, QStringLiteral("执行外部工具"),
+            QStringLiteral("确定要执行外部工具「%1」吗？").arg(label),
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+        if (reply != QMessageBox::Yes)
+            return;
+    }
+    launchExternalTool(tool);
+}
+
+void SuiteMainWindow::runStartupExternalTools() {
+    for (const ExternalTool &tool : std::as_const(m_externalTools)) {
+        const bool byStartup = tool.triggerOnStartup;
+        const bool byAutostart = m_autostartLaunch && tool.triggerOnAutostart;
+        if (byStartup || byAutostart)
+            launchExternalTool(tool);
+    }
 }
 
 bool SuiteMainWindow::runExternalToolDialog(ExternalTool &tool,
@@ -2174,7 +2241,7 @@ bool SuiteMainWindow::runExternalToolDialog(ExternalTool &tool,
     dialog.setWindowTitle(tool.name.trimmed().isEmpty()
                               ? QStringLiteral("添加外部工具")
                               : QStringLiteral("编辑外部工具"));
-    dialog.resize(640, 520);
+    dialog.resize(660, 680);
 
     auto *root = new QVBoxLayout(&dialog);
     root->setContentsMargins(18, 16, 18, 16);
@@ -2277,13 +2344,57 @@ bool SuiteMainWindow::runExternalToolDialog(ExternalTool &tool,
     homeEdit->setPlaceholderText(QStringLiteral("可选，例如 https://example.com"));
     form->addRow(QStringLiteral("主页："), homeEdit);
 
-    auto *actionEdit = new QLineEdit(tool.action, &dialog);
-    actionEdit->setPlaceholderText(
-        QStringLiteral("可选，例如 my-tool 或 my-tool?mode=mini"));
-    actionEdit->setToolTip(QStringLiteral(
-        "填写后，收到对应 URL 路由/查询参数时自动启动本工具；"
+    // 触发器：可同时启用多个，但只对应下面这一个启动动作。
+    auto *triggerWidget = new QWidget(&dialog);
+    auto *triggerLayout = new QVBoxLayout(triggerWidget);
+    triggerLayout->setContentsMargins(0, 0, 0, 0);
+    triggerLayout->setSpacing(6);
+
+    auto *urlTriggerCheck =
+        new QCheckBox(QStringLiteral("URL 响应"), triggerWidget);
+    urlTriggerCheck->setChecked(!tool.urlTriggers.isEmpty());
+    urlTriggerCheck->setToolTip(QStringLiteral(
+        "收到对应 URL 路由/查询参数时自动启动本工具；"
         "也可通过 tool?id=<id> 路由直接调用。"));
-    form->addRow(QStringLiteral("触发路由："), actionEdit);
+    triggerLayout->addWidget(urlTriggerCheck);
+    auto *urlTriggerEdit = new QPlainTextEdit(triggerWidget);
+    urlTriggerEdit->setPlaceholderText(
+        QStringLiteral("每行一个触发路由，例如 my-tool 或 my-tool?mode=mini"));
+    urlTriggerEdit->setPlainText(tool.urlTriggers.join(QLatin1Char('\n')));
+    urlTriggerEdit->setMaximumHeight(74);
+    urlTriggerEdit->setEnabled(urlTriggerCheck->isChecked());
+    connect(urlTriggerCheck, &QCheckBox::toggled, urlTriggerEdit,
+            &QWidget::setEnabled);
+    triggerLayout->addWidget(urlTriggerEdit);
+
+    auto *clickTriggerCheck =
+        new QCheckBox(QStringLiteral("在主界面点击执行"), triggerWidget);
+    clickTriggerCheck->setChecked(tool.triggerOnClick);
+    clickTriggerCheck->setToolTip(
+        QStringLiteral("勾选后该工具作为磁贴显示在主界面，点击时执行"));
+    triggerLayout->addWidget(clickTriggerCheck);
+    auto *confirmClickCheck =
+        new QCheckBox(QStringLiteral("点击执行前弹出确认询问"), triggerWidget);
+    confirmClickCheck->setChecked(tool.confirmOnClick);
+    confirmClickCheck->setEnabled(clickTriggerCheck->isChecked());
+    connect(clickTriggerCheck, &QCheckBox::toggled, confirmClickCheck,
+            &QWidget::setEnabled);
+    triggerLayout->addWidget(confirmClickCheck);
+
+    auto *autostartTriggerCheck =
+        new QCheckBox(QStringLiteral("开机自启时执行"), triggerWidget);
+    autostartTriggerCheck->setChecked(tool.triggerOnAutostart);
+    autostartTriggerCheck->setToolTip(
+        QStringLiteral("仅当程序由登录时的自启动任务拉起时执行"));
+    triggerLayout->addWidget(autostartTriggerCheck);
+
+    auto *startupTriggerCheck =
+        new QCheckBox(QStringLiteral("软件启动时执行"), triggerWidget);
+    startupTriggerCheck->setChecked(tool.triggerOnStartup);
+    startupTriggerCheck->setToolTip(QStringLiteral("每次程序启动时执行"));
+    triggerLayout->addWidget(startupTriggerCheck);
+
+    form->addRow(QStringLiteral("触发器："), triggerWidget);
 
     root->addLayout(form);
 
@@ -2338,7 +2449,21 @@ bool SuiteMainWindow::runExternalToolDialog(ExternalTool &tool,
     tool.showMode = modeCombo->currentData().toInt();
     tool.iconPath = iconEdit->text().trimmed();
     tool.homepage = homeEdit->text().trimmed();
-    tool.action = actionEdit->text().trimmed();
+    tool.urlTriggers.clear();
+    if (urlTriggerCheck->isChecked()) {
+        const QStringList lines = urlTriggerEdit->toPlainText().split(
+            QRegularExpression(QStringLiteral("[\\r\\n]")));
+        for (const QString &line : lines) {
+            const QString trigger = line.trimmed();
+            if (!trigger.isEmpty() && !tool.urlTriggers.contains(trigger))
+                tool.urlTriggers.append(trigger);
+        }
+    }
+    tool.triggerOnClick = clickTriggerCheck->isChecked();
+    tool.confirmOnClick = clickTriggerCheck->isChecked() &&
+                          confirmClickCheck->isChecked();
+    tool.triggerOnAutostart = autostartTriggerCheck->isChecked();
+    tool.triggerOnStartup = startupTriggerCheck->isChecked();
     if (tool.id.trimmed().isEmpty())
         tool.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
     return true;
@@ -2380,7 +2505,7 @@ void SuiteMainWindow::openExternalToolManager() {
     table->setColumnCount(4);
     table->setHorizontalHeaderLabels(
         {QStringLiteral("名称"), QStringLiteral("目标"),
-         QStringLiteral("显示模式"), QStringLiteral("触发路由")});
+         QStringLiteral("显示模式"), QStringLiteral("触发器")});
     table->setSelectionBehavior(QAbstractItemView::SelectRows);
     table->setSelectionMode(QAbstractItemView::SingleSelection);
     table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -2394,7 +2519,21 @@ void SuiteMainWindow::openExternalToolManager() {
         3, QHeaderView::ResizeToContents);
     root->addWidget(table, 1);
 
-    auto refreshTable = [this, table]() {
+    auto triggerSummary = [](const ExternalTool &tool) {
+        QStringList parts;
+        if (!tool.urlTriggers.isEmpty())
+            parts << QStringLiteral("URL 响应（%1）").arg(tool.urlTriggers.size());
+        if (tool.triggerOnClick)
+            parts << (tool.confirmOnClick ? QStringLiteral("点击（询问）")
+                                          : QStringLiteral("点击"));
+        if (tool.triggerOnAutostart)
+            parts << QStringLiteral("开机自启");
+        if (tool.triggerOnStartup)
+            parts << QStringLiteral("软件启动");
+        return parts.join(QStringLiteral("、"));
+    };
+
+    auto refreshTable = [this, table, triggerSummary]() {
         table->setRowCount(m_externalTools.size());
         for (int i = 0; i < m_externalTools.size(); ++i) {
             const ExternalTool &tool = m_externalTools.at(i);
@@ -2414,7 +2553,8 @@ void SuiteMainWindow::openExternalToolManager() {
             table->setItem(i, 1, new QTableWidgetItem(targetDisplay));
             table->setItem(
                 i, 2, new QTableWidgetItem(showModeLabel(tool.showMode)));
-            table->setItem(i, 3, new QTableWidgetItem(tool.action));
+            table->setItem(i, 3,
+                           new QTableWidgetItem(triggerSummary(tool)));
         }
         if (table->rowCount() > 0 && table->currentRow() < 0)
             table->selectRow(0);
@@ -3018,8 +3158,10 @@ void SuiteMainWindow::openSettingsPage() {
     // 程序（含自定义任务名）时，打开设置页前先刷新，避免显示上次保存的值。
     if (m_config)
         we::config::WCoreSettings::syncAutoStart(m_config);
-    // 记下打开设置页时的自启模式：保存时只有它发生变化才需要动任务计划程序。
+    // 记下打开设置页时的自启模式与样式：保存时只有它们发生变化才需要处理。
     m_lastAutoStartMode = currentAutoStartMode();
+    if (m_config)
+        m_lastStyleValues = m_config->valueMap(we::Consts::Config::Style);
 
     // 惰性创建内嵌设置页：把框架的 WConfigWidget 作为普通控件放进内容堆栈，
     // 未点击「设置」磁贴前不创建。
@@ -3041,12 +3183,13 @@ void SuiteMainWindow::openSettingsPage() {
                 we::config::WCoreSettings::applyAutoStart(m_config, this);
                 m_lastAutoStartMode = currentAutoStartMode();
             }
-            if (auto *style = we::style::WStyle::active())
-                style->applyFromValues(m_config->document()
-                                           ->toVariant()
-                                           .toMap()
-                                           .value(we::Consts::Config::Style)
-                                           .toMap());
+            const QVariantMap styleValues =
+                m_config->valueMap(we::Consts::Config::Style);
+            if (styleValues != m_lastStyleValues) {
+                if (auto *style = we::style::WStyle::active())
+                    style->applyFromValues(styleValues);
+                m_lastStyleValues = styleValues;
+            }
 
             // 实例协议号与别名立即生效；失败时说明原因并回退到当前有效值。
             auto *app = we::WE::inst();
@@ -3107,6 +3250,70 @@ void SuiteMainWindow::openSettingsPage() {
     if (index < 0)
         index = m_tabs->addTab(m_settingsWidget, QStringLiteral("设置"));
     m_tabs->setCurrentIndex(index);
+}
+
+void SuiteMainWindow::openHelpPage() {
+    if (!m_tabs || !m_homeStack || !m_sidebar)
+        return;
+    const int homeIndex = m_tabs->indexOf(m_home);
+    if (homeIndex >= 0)
+        m_tabs->setCurrentIndex(homeIndex);
+
+    if (!m_helpPage) {
+        auto *help = new WHelp(m_homeStack);
+        help->addPage(QStringLiteral("关于简介"), QStringLiteral(R"(
+            <h2>关于班集</h2>
+            <p>班集是课堂工具的集中管理外壳：以磁贴方式启动各工具，并可管理插件、快捷方式与外部工具。</p>
+            <h3>适用场景</h3>
+            <ul>
+              <li>一台电脑上整合多个课堂工具（投票、计时、排座、抽签、量化、名单等），统一入口启动。</li>
+              <li>需要为常用工具页面或动作创建桌面/开始菜单快捷方式。</li>
+              <li>需要把常用文件、命令或网址作为磁贴集中启动。</li>
+            </ul>
+            <h3>主要功能</h3>
+            <ul>
+              <li>主界面磁贴启动工具；磁贴右上「···」进入插件管理。</li>
+              <li>管理磁贴显示/隐藏、管理外部工具与触发器、创建快捷方式。</li>
+              <li>插件启用/停用、介绍与本地数据管理。</li>
+              <li>框架设置：开机自启、URL 协议、界面风格、缩放、语言与字体等。</li>
+            </ul>
+        )"));
+        help->addPage(QStringLiteral("快速入门"), QStringLiteral(R"(
+            <h2>快速入门</h2>
+            <p>第一次使用建议按下面的顺序操作：</p>
+            <ol>
+              <li><b>打开工具</b>：在主界面点击工具磁贴即可打开对应插件；点击磁贴右上角「···」可进入插件管理，查看介绍、启用或停用插件，并管理插件数据的导入导出与本地 UUID。</li>
+              <li><b>整理主界面</b>：点击「管理磁贴」选择要显示或隐藏的工具磁贴，单击即可切换并自动保存。</li>
+              <li><b>添加外部工具</b>：点击「管理外部工具」，添加任意文件、CMD 命令或 URL 作为启动项，可设置参数、工作目录、显示模式、名称、自定义图标、描述与主页。</li>
+              <li><b>创建快捷方式</b>：为插件页面或工具动作创建快捷方式，按需选择 <code>.lnk</code> 或 <code>.url</code> 格式（<code>.url</code> 可选 port 或 custom，port 方式必须在程序运行时才可用）。</li>
+              <li><b>调整设置</b>：在底部「设置」页配置开机自启、URL 协议、界面风格（Fluent / Windows 11 / Sky / Cloud / Custom QSS 等）、缩放、语言与字体等框架选项。</li>
+            </ol>
+        )"));
+        help->addPage(QStringLiteral("功能详解"), QStringLiteral(R"(
+            <h2>功能详解</h2>
+            <h3>外部工具触发器</h3>
+            <p>每个外部工具只有一个启动动作，但可以同时启用多个触发器：</p>
+            <ul>
+              <li><b>URL 响应</b>：每行一个触发路由/查询参数，收到对应 URL 时自动启动。</li>
+              <li><b>在主界面点击执行</b>：勾选后作为磁贴显示在主界面；可再勾选「点击执行前弹出确认询问」。</li>
+              <li><b>开机自启时执行</b>：仅当程序由登录时的自启动任务（命令行带 <code>--autostart</code>）拉起时执行。</li>
+              <li><b>软件启动时执行</b>：每次程序启动时执行。</li>
+            </ul>
+            <h3>快捷方式格式</h3>
+            <ul>
+              <li><b>.lnk</b>：Windows 快捷方式，直接启动程序并传入对应路由参数。</li>
+              <li><b>.url - port</b>：通过本地 HTTP 端口打开，<b>必须在程序运行时才可用</b>。</li>
+              <li><b>.url - custom</b>：通过 <code>classsuite://</code> 自定义协议打开，程序未运行时由系统拉起。</li>
+            </ul>
+            <h3>其他</h3>
+            <p>「重启」按钮可重新启动班集。主界面与插件详情中的更多信息以界面提示为准。</p>
+        )"));
+        m_helpPage = help;
+        m_homeStack->addWidget(m_helpPage);
+    }
+    m_homeStack->setCurrentWidget(m_helpPage);
+    m_activeSidebarPage = nullptr;
+    m_sidebar->setCurrentIndex(2 + m_sidebarPages.size());
 }
 
 void SuiteMainWindow::closeTab(int index) {
@@ -3232,7 +3439,7 @@ void SuiteMainWindow::restartApplication() {
     // 重启会关闭所有工具页，先询问用户，避免误触丢失未保存的修改。
     const auto ret = QMessageBox::question(
         this, QStringLiteral("重启"),
-        QStringLiteral("确定要重启班级软件集合吗？未保存的修改将会丢失。"),
+        QStringLiteral("确定要重启班集吗？未保存的修改将会丢失。"),
         QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
     if (ret != QMessageBox::Yes)
         return;
@@ -3257,26 +3464,126 @@ void SuiteMainWindow::createShortcutFor(const QUrl &url,
         return;
     }
 
-    // 先选类型：.lnk 走可执行文件+参数，.url 走 Internet 快捷方式。
-    QMessageBox typeBox(this);
-    typeBox.setWindowTitle(QStringLiteral("创建快捷方式"));
-    typeBox.setText(QStringLiteral("请选择快捷方式类型"));
-    QPushButton *lnkButton = typeBox.addButton(
-        QStringLiteral(".lnk（Windows 快捷方式）"), QMessageBox::AcceptRole);
-    QPushButton *urlButton = typeBox.addButton(
-        QStringLiteral(".url（Internet 快捷方式）"), QMessageBox::AcceptRole);
-    typeBox.addButton(QStringLiteral("取消"), QMessageBox::RejectRole);
-    typeBox.exec();
+    // 准备 .url 的两种目标地址：port（本地 HTTP）与 custom（自定义协议）。
+    auto *weInst = WE::inst();
+    auto *urlScheme = (weInst && weInst->getWEClass())
+                          ? weInst->getWEClass()->urlScheme()
+                          : nullptr;
+    auto *localServer = (weInst && weInst->getWEClass())
+                            ? weInst->getWEClass()->localServer()
+                            : nullptr;
+    const QString customScheme =
+        urlScheme ? urlScheme->customScheme() : QString();
 
-    const bool asUrl = typeBox.clickedButton() == urlButton;
-    if (!asUrl && typeBox.clickedButton() != lnkButton)
+    // 从当前路由 URL 提取路由名（自定义协议放在 host，HTTP 放在 path）。
+    QString route = url.host();
+    if (route.isEmpty()) {
+        route = url.path();
+        while (route.startsWith(QLatin1Char('/')))
+            route.remove(0, 1);
+    }
+    QUrl portUrl;
+    if (localServer && localServer->port() > 0 && !route.isEmpty()) {
+        portUrl = QUrl(QStringLiteral("http://127.0.0.1:%1/%2")
+                           .arg(localServer->port())
+                           .arg(route));
+        if (!url.query().isEmpty())
+            portUrl.setQuery(url.query(QUrl::FullyEncoded), QUrl::StrictMode);
+    }
+    QUrl customUrl;
+    if (!customScheme.isEmpty() && !route.isEmpty()) {
+        customUrl = QUrl(customScheme + QStringLiteral("://") + route);
+        if (!url.query().isEmpty())
+            customUrl.setQuery(url.query(QUrl::FullyEncoded), QUrl::StrictMode);
+    }
+
+    // 一个窗口直接展示三种方式：.lnk、.url(port)、.url(custom)。
+    QDialog typeDialog(this);
+    typeDialog.setWindowTitle(QStringLiteral("创建快捷方式"));
+    auto *typeLayout = new QVBoxLayout(&typeDialog);
+    typeLayout->setContentsMargins(18, 16, 18, 16);
+    typeLayout->setSpacing(8);
+    typeLayout->addWidget(new QLabel(QStringLiteral("请选择快捷方式类型："),
+                                     &typeDialog));
+
+    auto *lnkRadio = new QRadioButton(
+        QStringLiteral(".lnk（Windows 快捷方式）"), &typeDialog);
+    lnkRadio->setToolTip(
+        QStringLiteral("直接启动程序并传入对应路由参数"));
+    typeLayout->addWidget(lnkRadio);
+    auto *lnkHint = new QLabel(
+        QStringLiteral("直接启动程序并传入对应路由参数"), &typeDialog);
+    lnkHint->setStyleSheet(QStringLiteral("color:#6B7280;"));
+    lnkHint->setContentsMargins(22, 0, 0, 6);
+    typeLayout->addWidget(lnkHint);
+
+    auto *portRow = new QHBoxLayout;
+    auto *portRadio = new QRadioButton(
+        QStringLiteral(".url - port（本地 HTTP 端口）"), &typeDialog);
+    auto *portHint = new QLabel(
+        QStringLiteral("必须在程序运行时才可用"), &typeDialog);
+    portHint->setStyleSheet(QStringLiteral("color:#B45309;"));
+    const QString portTip =
+        QStringLiteral("通过 http://127.0.0.1:端口/ 打开，必须在程序运行时才可用");
+    portRadio->setToolTip(portTip);
+    portHint->setToolTip(portTip);
+    portRadio->setEnabled(portUrl.isValid());
+    portRow->addWidget(portRadio);
+    portRow->addWidget(portHint);
+    portRow->addStretch(1);
+    typeLayout->addLayout(portRow);
+    if (portUrl.isValid()) {
+        auto *detail = new QLabel(portUrl.toString(), &typeDialog);
+        detail->setStyleSheet(QStringLiteral("color:#6B7280;"));
+        detail->setContentsMargins(22, 0, 0, 6);
+        detail->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        typeLayout->addWidget(detail);
+    }
+
+    auto *customRow = new QHBoxLayout;
+    auto *customRadio = new QRadioButton(
+        QStringLiteral(".url - custom（自定义协议）"), &typeDialog);
+    customRadio->setToolTip(
+        QStringLiteral("通过 %1:// 打开，程序未运行时由系统拉起")
+            .arg(customScheme));
+    customRadio->setEnabled(customUrl.isValid());
+    customRow->addWidget(customRadio);
+    customRow->addStretch(1);
+    typeLayout->addLayout(customRow);
+    if (customUrl.isValid()) {
+        auto *detail = new QLabel(customUrl.toString(), &typeDialog);
+        detail->setStyleSheet(QStringLiteral("color:#6B7280;"));
+        detail->setContentsMargins(22, 0, 0, 6);
+        detail->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        typeLayout->addWidget(detail);
+    }
+
+    lnkRadio->setChecked(true);
+
+    auto *choiceRow = new QHBoxLayout;
+    choiceRow->addStretch(1);
+    auto *cancelChoice = new QPushButton(QStringLiteral("取消"), &typeDialog);
+    auto *okChoice = new QPushButton(QStringLiteral("确定"), &typeDialog);
+    okChoice->setDefault(true);
+    choiceRow->addWidget(cancelChoice);
+    choiceRow->addWidget(okChoice);
+    typeLayout->addLayout(choiceRow);
+    connect(cancelChoice, &QPushButton::clicked, &typeDialog, &QDialog::reject);
+    connect(okChoice, &QPushButton::clicked, &typeDialog, &QDialog::accept);
+    if (typeDialog.exec() != QDialog::Accepted)
         return;
 
+    const bool asUrl = portRadio->isChecked() || customRadio->isChecked();
+    const QUrl finalUrl =
+        portRadio->isChecked() ? portUrl
+        : customRadio->isChecked() ? customUrl
+                                   : url;
+
     // 快捷方式名称：动作快捷方式传入插件自己的中文名（可带动作后缀），
-    // 不再加「班级软件集合 - 」前缀；仅根应用快捷方式（无建议名）使用程序名。
+    // 不再加「班集 - 」前缀；仅根应用快捷方式（无建议名）使用程序名。
     const QString base = suggestedName.trimmed();
     const QString displayName =
-        base.isEmpty() ? QStringLiteral("班级软件集合") : base;
+        base.isEmpty() ? QStringLiteral("班集") : base;
     const QString suffix = asUrl ? QStringLiteral("url") : QStringLiteral("lnk");
     const QString defaultName =
         QStandardPaths::writableLocation(QStandardPaths::DesktopLocation) +
@@ -3305,8 +3612,8 @@ void SuiteMainWindow::createShortcutFor(const QUrl &url,
 
     QString error;
     const bool ok =
-        asUrl ? WShortcut::createInternetShortcut(finalPath, url, iconPath, 0,
-                                                  &error)
+        asUrl ? WShortcut::createInternetShortcut(finalPath, finalUrl, iconPath,
+                                                  0, &error)
               : WShortcut::createUrlLink(finalPath, url, displayName, iconPath,
                                          0, &error);
     if (!ok) {

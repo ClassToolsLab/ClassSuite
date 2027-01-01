@@ -28,6 +28,7 @@
 #include "WECore/service/wserviceregistry.h"
 #include "WECore/service/wuipageservice.h"
 #include "WECore/system/wurlscheme.h"
+#include "WECore/system/wautostart.h"
 #include "WECore/utils/wpath.h"
 #include "WECore/we/webase.h"
 #include "WECore/we/weclass.h"
@@ -88,6 +89,10 @@ bool SuitePlugin::init(WMessage &msg) {
     m_window = new SuiteMainWindow(serviceRegistry, config, dataDir,
                                    weBase ? weBase->getWEClass()->pluginManager()
                                           : nullptr);
+    const QStringList launchParams =
+        msg.map.value(Data::Params).toStringList();
+    m_window->setAutostartLaunch(
+        launchParams.contains(WAutostart::commandLineArgument()));
     m_window->resize(1180, 760);
     m_window->hide();
 
@@ -186,7 +191,7 @@ void SuitePlugin::installTray(WEBase *weBase) {
     if (trayIcon.isNull())
         trayIcon = QIcon(QStringLiteral(":/suite/icons/home.svg"));
     m_tray = new QSystemTrayIcon(trayIcon, this);
-    m_tray->setToolTip(QStringLiteral("班级软件集合"));
+    m_tray->setToolTip(QStringLiteral("班集"));
 
     auto *menu = new QMenu(m_window);
     auto *showAction = menu->addAction(QStringLiteral("显示主窗口"));
