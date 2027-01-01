@@ -262,6 +262,7 @@ private:
     // 打开设置页时的开机自启模式；保存时与之相同则不再写任务计划程序。
     QString m_lastAutoStartMode;
     QVariantMap m_lastStyleValues;
+    QVariantMap m_lastUrlSchemeValues;
     QTabWidget *m_tabs = nullptr;
     bool m_closeToTray = true;
     bool m_applyingStyle = false; // applyThemeStyle 重入保护

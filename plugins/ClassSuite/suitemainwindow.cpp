@@ -3158,10 +3158,30 @@ void SuiteMainWindow::openSettingsPage() {
     // 程序（含自定义任务名）时，打开设置页前先刷新，避免显示上次保存的值。
     if (m_config)
         we::config::WCoreSettings::syncAutoStart(m_config);
-    // 记下打开设置页时的自启模式与样式：保存时只有它们发生变化才需要处理。
+    // 记下打开设置页时的自启模式、样式与实例协议：保存时只有它们发生变化才需要处理。
     m_lastAutoStartMode = currentAutoStartMode();
-    if (m_config)
+    auto urlSchemeSnapshot = [](we::config::WConfig *config) {
+        QVariantMap values;
+        if (!config)
+            return values;
+        values.insert(QStringLiteral("scheme"),
+                      config->value(we::config::WCoreSettings::path(
+                          we::Consts::Config::UrlScheme)));
+        values.insert(QStringLiteral("port"),
+                      config->value(we::config::WCoreSettings::path(
+                          "UrlSchemePort")));
+        values.insert(QStringLiteral("alias"),
+                      config->value(we::config::WCoreSettings::path(
+                          we::Consts::Config::CustomUrlScheme)));
+        values.insert(QStringLiteral("enabled"),
+                      config->value(we::config::WCoreSettings::path(
+                          we::Consts::Config::InstanceSchemeEnabled)));
+        return values;
+    };
+    if (m_config) {
         m_lastStyleValues = m_config->valueMap(we::Consts::Config::Style);
+        m_lastUrlSchemeValues = urlSchemeSnapshot(m_config);
+    }
 
     // 惰性创建内嵌设置页：把框架的 WConfigWidget 作为普通控件放进内容堆栈，
     // 未点击「设置」磁贴前不创建。
@@ -3176,6 +3196,24 @@ void SuiteMainWindow::openSettingsPage() {
         connect(m_settingsWidget, &QDialog::accepted, m_settingsWidget, [this] {
             if (!m_config)
                 return;
+            auto urlSchemeSnapshot = [](we::config::WConfig *config) {
+                QVariantMap values;
+                if (!config)
+                    return values;
+                values.insert(QStringLiteral("scheme"),
+                              config->value(we::config::WCoreSettings::path(
+                                  we::Consts::Config::UrlScheme)));
+                values.insert(QStringLiteral("port"),
+                              config->value(we::config::WCoreSettings::path(
+                                  "UrlSchemePort")));
+                values.insert(QStringLiteral("alias"),
+                              config->value(we::config::WCoreSettings::path(
+                                  we::Consts::Config::CustomUrlScheme)));
+                values.insert(QStringLiteral("enabled"),
+                              config->value(we::config::WCoreSettings::path(
+                                  we::Consts::Config::InstanceSchemeEnabled)));
+                return values;
+            };
             // 「开机自启」只在模式真的变了时才写入 Windows 任务计划程序：每次
             // 保存都调用 schtasks 既慢，管理员模式还会反复触发 UAC。失败时
             // WECore 会提示并把配置回退到任务的实际状态，这里重新记录。
@@ -3191,55 +3229,11 @@ void SuiteMainWindow::openSettingsPage() {
                 m_lastStyleValues = styleValues;
             }
 
-            // 实例协议号与别名立即生效；失败时说明原因并回退到当前有效值。
-            auto *app = we::WE::inst();
-            auto *urlScheme =
-                (app && app->getWEClass()) ? app->getWEClass()->urlScheme()
-                                           : nullptr;
-            if (!urlScheme)
-                return;
-
-            QStringList errors;
-            // 协议号是自定义配置类型：value() 返回的是编辑器值（纯数字），
-            // 只有文档序列化结果才是 "we-12345"，因此这里读存储形态。
-            const QVariantMap storedValues =
-                m_config->document()->toVariant().toMap();
-            // 基础配置位于 Config::Basic 子目录。
-            const QString schemePath = we::config::WCoreSettings::path(
-                we::Consts::Config::UrlScheme);
-            const QString aliasPath = we::config::WCoreSettings::path(
-                we::Consts::Config::CustomUrlScheme);
-            const QString schemeValue =
-                storedValues.value(schemePath).toString().trimmed();
-            if (!schemeValue.isEmpty() &&
-                schemeValue.compare(urlScheme->instanceScheme(),
-                                    Qt::CaseInsensitive) != 0) {
-                QString error;
-                if (!urlScheme->setInstanceScheme(schemeValue, &error))
-                    errors << error;
-            }
-
-            const QString aliasValue =
-                storedValues.value(aliasPath).toString().trimmed();
-            if (aliasValue.compare(urlScheme->customScheme(),
-                                   Qt::CaseInsensitive) != 0) {
-                QString error;
-                if (!urlScheme->setCustomScheme(aliasValue, &error))
-                    errors << error;
-            }
-
-            if (!errors.isEmpty()) {
-                QMessageBox::warning(this, QStringLiteral("URL 协议"),
-                                     errors.join(QStringLiteral("\n")));
-                // 不把不可用的值留在配置里。自定义类型 setValue() 接收编辑器值，
-                // 所以这里回写数字而不是 "we-12345"。
-                QString currentScheme = urlScheme->instanceScheme();
-                if (currentScheme.startsWith(QStringLiteral("we-"),
-                                             Qt::CaseInsensitive))
-                    currentScheme = currentScheme.mid(3);
-                m_config->setValue(schemePath, currentScheme.toInt());
-                m_config->setValue(aliasPath, urlScheme->customScheme());
-                m_config->save();
+            // 实例协议号、端口与别名仅在值变化时应用；失败时由 WECore 提示并回退。
+            const QVariantMap urlSchemeValues = urlSchemeSnapshot(m_config);
+            if (urlSchemeValues != m_lastUrlSchemeValues) {
+                we::config::WCoreSettings::applyUrlSchemeSettings(m_config, this);
+                m_lastUrlSchemeValues = urlSchemeSnapshot(m_config);
             }
         });
         m_tabs->addTab(m_settingsWidget, QStringLiteral("设置"));

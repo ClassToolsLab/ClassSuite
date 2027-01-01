@@ -311,10 +311,6 @@ we::config::WConfig *initConfigManager(WEBase *base) {
     // WCoreSettings::buildTemplate so standalone plugin settings show the same
     // complete Basic section as the host.
     WCoreSettings::buildTemplate(*rootTemplatePtr);
-    rootTemplatePtr->addString(
-        QString::fromUtf8(Config::Basic), Config::CustomUrlScheme,
-        WConfigItemInfo().defaultValue(QString()).displayName(
-            QObject::tr("Custom URL scheme")));
     // Host-specific entries (instance port) replacing the framework's
     // protocol/alias entries.
     CustomSettings::buildTemplate(*rootTemplatePtr);

@@ -113,14 +113,13 @@ void buildTemplate(we::config::WConfigTemplate &root) {
             .description(localized(
                 "五位数字，作为本实例的本地 HTTP 端口（http://127.0.0.1:端口/）"
                 "与内部实例标识。本实例只使用 classsuite:// 和 "
-                "127.0.0.1:端口触发，不注册 we-xxxxx 协议。修改后需重启生效。",
+                "127.0.0.1:端口触发，不注册 we-xxxxx 协议。保存后立即生效。",
                 "Five digits used as the local HTTP port (http://127.0.0.1:port/) "
                 "and internal instance identifier. This instance is opened only "
                 "through classsuite:// and 127.0.0.1:port; the we-xxxxx protocol "
-                "is never registered. Takes effect after a restart."))
+                "is never registered. Takes effect immediately after saving."))
             .defaultValue(0)
-            .range(kPortMin, kPortMax)
-            .property(we::config::Property::RestartRequired));
+            .range(kPortMin, kPortMax));
 
     // 只使用 custom URL：不向系统注册 we-xxxxx 协议，内部仍用该数字作为
     // 本地 HTTP 端口与单实例标识。此项隐藏，由 ClassSuite 固定为关闭。
@@ -210,11 +209,11 @@ void configure(we::config::WConfig *config) {
                 localized(
                     "五位数字，作为本实例的本地 HTTP 端口（http://127.0.0.1:端口/）"
                     "与内部实例标识。本实例只使用 classsuite:// 和 "
-                    "127.0.0.1:端口触发，不注册 we-xxxxx 协议。修改后需重启生效。",
+                    "127.0.0.1:端口触发，不注册 we-xxxxx 协议。保存后立即生效。",
                     "Five digits used as the local HTTP port (http://127.0.0.1:port/) "
                     "and internal instance identifier. This instance is opened only "
                     "through classsuite:// and 127.0.0.1:port; the we-xxxxx protocol "
-                    "is never registered. Takes effect after a restart."));
+                    "is never registered. Takes effect immediately after saving."));
         }
     }
 
