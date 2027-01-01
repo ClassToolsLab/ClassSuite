@@ -1,4 +1,4 @@
-# ClassSuite 课堂工具箱
+# ClassSuite 班集
 
 ClassSuite 是面向中小学课堂的桌面软件合集：把教学常用的几个工具放进同一个窗口，随用随切，不必分别打开多个程序。安装后即可离线使用，数据保存在本机。
 
@@ -12,7 +12,12 @@ ClassSuite 是面向中小学课堂的桌面软件合集：把教学常用的几
 | [PlainSeat](https://github.com/ClassToolsLab/PlainSeat) | 名单、分组、教室布局与换座 | 排座与换座方案管理 |
 | [Sortition](https://github.com/ClassToolsLab/Sortition) | 抽取人员、抽取奖品、分份数 | 支持公平模式、权重与历史记录 |
 | [UniRoster](https://github.com/ClassToolsLab/UniRoster) | 统一名单管理 | 一份名单在各工具间共享 |
+| [OnDuty](https://github.com/ClassToolsLab/OnDuty) | 值日排班、值日名单与成员值日统计 | 支持多配置合并展示、日历分步编辑与独立名单 |
 | [ClassroomToolsMarket](https://github.com/ClassToolsLab/ClassroomToolsMarket) | 浏览并获取更多课堂工具 | 需要联网，可选使用 |
+
+## 与 ClassIsland 联动
+
+安装 [SuiteIsland](https://github.com/ClassToolsLab/SuiteIsland) 插件后，可在 [ClassIsland](https://github.com/ClassIsland/ClassIsland) 中查看与 ClassSuite 的连接状态、重启 ClassSuite，并使用来自 ClassSuite 的联动内容。
 
 ## 主要特点
 
@@ -25,8 +30,8 @@ ClassSuite 是面向中小学课堂的桌面软件合集：把教学常用的几
 ## 快速开始
 
 1. 下载并解压发行包。
-3. 首次启动会自动创建数据目录，并从默认设置开始。
-4. 点击侧边栏底部的“设置”可修改全局与当前工具的设置。
+2. 首次启动会自动创建数据目录，并从默认设置开始。
+3. 点击侧边栏底部的“设置”可修改全局与当前工具的设置。
 
 ## 许可证
 
